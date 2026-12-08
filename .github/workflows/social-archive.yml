@@ -1,0 +1,58 @@
+name: Social archive
+
+on:
+  push:
+  schedule:
+    - cron: '0 9 * * *'
+    - cron: '15 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      frequency:
+        description: Draft frequency
+        type: choice
+        required: true
+        default: daily
+        options:
+          - daily
+          - weekly
+
+permissions:
+  contents: write
+  models: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: social-archive
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Generate and commit a draft
+        if: github.event_name != 'push'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOCIAL_TOPIC: ${{ vars.SOCIAL_TOPIC }}
+          FREQUENCY: ${{ inputs.frequency || (github.event.schedule == '15 9 * * 1' && 'weekly') || 'daily' }}
+        run: |
+          python3 scripts/generate.py "$FREQUENCY"
+          git add site/posts.json site/images/
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add $FREQUENCY social draft"
+            git push
+          fi
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1
